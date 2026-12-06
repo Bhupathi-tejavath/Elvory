@@ -19,6 +19,10 @@ const Notification = require('../models/Notification');
 const NotificationPreference = require('../models/NotificationPreference');
 const NotificationLog = require('../models/NotificationLog');
 const DeviceToken = require('../models/DeviceToken');
+const ActivityLog = require('../models/ActivityLog');
+const DailyStat = require('../models/DailyStat');
+const { pruneExpiredDatabaseRecords } = require('../services/cleanupService');
+const { getContributionHeatmap } = require('../services/analyticsService');
 
 const { resetTransporter } = require('../services/emailService');
 const {
@@ -806,4 +810,96 @@ test('5. BullMQ + Redis delayed job scheduling, cancellation, and retry without 
     await queueConn.quit().catch(() => {});
     await workerConn.quit().catch(() => {});
   }
+});
+
+test('6. Automatic DB pruning removes seen notifications (10m), old activity (12h), and completed tasks while keeping DailyStat streak counts', async (t) => {
+  if (!dbConnected) return t.skip('MONGO_URI not configured');
+
+  const now = new Date();
+  const elevenMinAgo = new Date(now.getTime() - 11 * 60 * 1000);
+  const twoMinAgo = new Date(now.getTime() - 2 * 60 * 1000);
+  const thirteenHoursAgo = new Date(now.getTime() - 13 * 60 * 60 * 1000);
+  const twoHoursAgo = new Date(now.getTime() - 2 * 60 * 60 * 1000);
+
+  // 1. Notifications: read > 10m should be purged; read < 10m and unread should remain; unread sorted first
+  const [oldReadNotif, freshReadNotif, unreadNotif] = await Notification.create([
+    {
+      user: bobUser._id,
+      type: 'system_alert',
+      title: 'Old Seen Alert',
+      message: 'Should be purged',
+      isRead: true,
+      readAt: elevenMinAgo,
+    },
+    {
+      user: bobUser._id,
+      type: 'system_alert',
+      title: 'Recent Seen Alert',
+      message: 'Should remain for now',
+      isRead: true,
+      readAt: twoMinAgo,
+    },
+    {
+      user: bobUser._id,
+      type: 'system_alert',
+      title: 'Unread Alert',
+      message: 'Should stay and sort first',
+      isRead: false,
+    },
+  ]);
+
+  const listRes = await request(app)
+    .get('/api/notifications')
+    .set('Authorization', `Bearer ${bobToken}`);
+  assert.equal(listRes.status, 200);
+  assert.equal(listRes.body.notifications[0]._id, String(unreadNotif._id));
+
+  // 2. Activity history: > 12h purged, < 12h retained
+  const [oldAct, freshAct] = await ActivityLog.create([
+    {
+      user: bobUser._id,
+      action: 'task_completed',
+      description: 'Old activity > 12h',
+      occurredAt: thirteenHoursAgo,
+    },
+    {
+      user: bobUser._id,
+      action: 'task_created',
+      description: 'Recent activity < 12h',
+      occurredAt: twoHoursAgo,
+    },
+  ]);
+
+  // 3. Completed tasks > 12h archived into DailyStat counts & deleted from Task
+  const oldCompletedTask = await Task.create({
+    title: 'Archived Streak Task',
+    user: bobUser._id,
+    scope: 'personal',
+    status: 'completed',
+    completedAt: thirteenHoursAgo,
+    dueDate: thirteenHoursAgo,
+  });
+
+  const pruneResult = await pruneExpiredDatabaseRecords(now);
+  assert.ok(pruneResult.deletedNotifications >= 1);
+  assert.ok(pruneResult.deletedActivities >= 1);
+  assert.ok(pruneResult.archivedTasks >= 1);
+
+  assert.equal(await Notification.findById(oldReadNotif._id), null);
+  assert.ok(await Notification.findById(freshReadNotif._id));
+  assert.ok(await Notification.findById(unreadNotif._id));
+
+  assert.equal(await ActivityLog.findById(oldAct._id), null);
+  assert.ok(await ActivityLog.findById(freshAct._id));
+
+  assert.equal(await Task.findById(oldCompletedTask._id), null);
+
+  const statDocs = await DailyStat.find({ user: bobUser._id });
+  assert.equal(statDocs.length, 1);
+  assert.equal(statDocs[0].completedCount, 1);
+  assert.equal(statDocs[0].totalCount, 1);
+
+  const heatmap = await getContributionHeatmap(bobUser._id, 'UTC');
+  assert.ok(heatmap.metrics.totalCompletedTasks >= 1);
+  assert.ok(heatmap.metrics.longestStreak >= 1);
 });

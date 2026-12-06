@@ -102,8 +102,17 @@ const INVALID_TOKEN_CODES = new Set([
 ]);
 
 function buildMulticastMessage({ tokenStrings, title, body, link, data }) {
-  const stringData = sanitizeFcmData({ ...data, title, body, link });
-  const hasHttpsClientUrl = Boolean(env.clientUrl && env.clientUrl.startsWith('https://'));
+  const safeLink = link || '/notifications';
+  const stringData = sanitizeFcmData({
+    ...data,
+    title,
+    body,
+    link: safeLink,
+    sentAt: String(Date.now()),
+  });
+  const baseClientUrl = String(env.clientUrl || '').trim().replace(/\/+$/, '');
+  const hasHttpsClientUrl = Boolean(baseClientUrl && baseClientUrl.startsWith('https://'));
+  const tag = stringData.notificationId ? `elvory-${stringData.notificationId}` : 'elvory-notification';
 
   return {
     tokens: tokenStrings,
@@ -114,24 +123,36 @@ function buildMulticastMessage({ tokenStrings, title, body, link, data }) {
     data: stringData,
     android: {
       priority: 'high',
+      ttl: 900 * 1000, // 15 min TTL so stale notifications are not dumped hours later
+      collapseKey: tag,
       notification: {
         channelId: 'taskflow_default',
         sound: 'default',
+        tag,
       },
     },
     webpush: {
       headers: {
         Urgency: 'high',
+        TTL: '900',
+        Topic: tag,
       },
       notification: {
         title,
         body,
+        icon: '/icon-192.png',
+        badge: '/icon-192.png',
+        vibrate: [200, 100, 200],
+        tag,
+        renotify: false,
+        silent: false,
         requireInteraction: false,
+        data: { url: safeLink, ...stringData },
       },
       ...(hasHttpsClientUrl
         ? {
             fcmOptions: {
-              link: `${env.clientUrl}${link}`,
+              link: `${baseClientUrl}${safeLink}`,
             },
           }
         : {}),

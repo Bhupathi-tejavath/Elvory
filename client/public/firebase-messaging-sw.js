@@ -1,6 +1,10 @@
 /* eslint-disable no-undef */
-importScripts('https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js');
-importScripts('https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js');
+try {
+  importScripts('https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js');
+  importScripts('https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js');
+} catch {
+  // Network/CDN offline: fall back to native Web Push handler below
+}
 
 const params = new URLSearchParams(self.location.search);
 const firebaseConfig = {
@@ -13,6 +17,7 @@ const firebaseConfig = {
 };
 
 if (
+  typeof firebase !== 'undefined' &&
   firebaseConfig.apiKey &&
   firebaseConfig.projectId &&
   firebaseConfig.messagingSenderId &&
@@ -23,20 +28,35 @@ if (
 
   // Fired for background / closed-tab messages when FCM delivers data payloads
   // or when the browser delegates notification display to the service worker.
-  messaging.onBackgroundMessage((payload) => {
+  messaging.onBackgroundMessage(async (payload) => {
     if (payload.notification) {
       // Browser FCM SDK displays notification payloads automatically when present
       return;
     }
+    const sentAt = Number(payload.data?.sentAt || 0);
+    if (sentAt && Date.now() - sentAt > 15 * 60 * 1000) {
+      return;
+    }
     const title = payload.data?.title || 'Elvory Notification';
+    const notifId = payload.data?.notificationId;
+    const tag = notifId ? `elvory-${notifId}` : 'elvory-notification';
+
+    // Skip if already displayed on this device by the active app window
+    if (notifId && self.registration?.getNotifications) {
+      const existing = await self.registration.getNotifications({ tag }).catch(() => []);
+      if (existing.length > 0) return;
+    }
+
     const options = {
       body: payload.data?.body || '',
       icon: '/icon-192.png',
-      badge: '/favicon.svg',
+      badge: '/icon-192.png',
+      vibrate: [200, 100, 200],
+      renotify: false,
       data: { url: payload.data?.link || '/notifications' },
-      tag: payload.data?.notificationId || 'elvory-notification',
+      tag,
     };
-    self.registration.showNotification(title, options);
+    await self.registration.showNotification(title, options);
   });
 }
 

@@ -12,8 +12,14 @@ const {
 const { sanitizeObject } = require('../utils/sanitize');
 const { getIntensityLevel } = require('../services/analyticsService');
 const { connectDB, maskMongoUri } = require('../config/db');
-const { escapeHtml } = require('../services/emailService');
+const {
+  escapeHtml,
+  normalizeSmtpPassword,
+  parseFromHeader,
+  sendViaHttpApi,
+} = require('../services/emailService');
 const { sanitizeFcmData, buildMulticastMessage } = require('../services/providers/firebaseProvider');
+const env = require('../config/env');
 const { isOriginAllowed, normalizeOrigin } = require('../config/cors');
 const request = require('supertest');
 const app = require('../app');
@@ -96,13 +102,83 @@ test('email HTML escaping and FCM payload builder sanitize internal fields', () 
     title: 'Deadline',
     body: 'Due soon',
     link: '/tasks',
-    data: { type: 'task_deadline_approaching', throwOnFailure: true },
+    data: { type: 'task_deadline_approaching', notificationId: 'notif_123', throwOnFailure: true },
   });
   assert.equal(msg.android.priority, 'high');
+  assert.equal(msg.android.ttl, 900 * 1000);
   assert.equal(msg.android.notification.channelId, 'taskflow_default');
   assert.equal(msg.webpush.headers.Urgency, 'high');
+  assert.equal(msg.webpush.headers.TTL, '900');
+  assert.equal(msg.webpush.notification.icon, '/icon-192.png');
+  assert.equal(msg.webpush.notification.badge, '/icon-192.png');
+  assert.equal(msg.webpush.notification.tag, 'elvory-notif_123');
+  assert.equal(msg.webpush.notification.renotify, false);
   assert.equal(msg.data.throwOnFailure, undefined);
   assert.equal(msg.data.link, '/tasks');
+
+  assert.equal(normalizeSmtpPassword('smtp.gmail.com', '"abcd efgh ijkl mnop"'), 'abcdefghijklmnop');
+  assert.equal(normalizeSmtpPassword('smtp.custom.dev', 'my secret pass'), 'my secret pass');
+  assert.equal(env.clientUrl.endsWith('/'), false);
+  assert.deepEqual(parseFromHeader('"Elvory <team@elvory.app>"'), {
+    name: 'Elvory',
+    email: 'team@elvory.app',
+  });
+  assert.deepEqual(parseFromHeader('alerts@elvory.app'), {
+    name: 'Elvory',
+    email: 'alerts@elvory.app',
+  });
+});
+
+test('Brevo HTTP API sends transactional email payload and handles errors cleanly', async () => {
+  const prevFetch = globalThis.fetch;
+  const prevBrevoKey = env.emailApi.brevoApiKey;
+  const prevProvider = env.emailApi.provider;
+  const prevFrom = env.smtp.from;
+
+  try {
+    let capturedRequest = null;
+    globalThis.fetch = async (url, init) => {
+      capturedRequest = { url, init, body: JSON.parse(init.body) };
+      return {
+        ok: true,
+        status: 201,
+        json: async () => ({ messageId: '<brevo-msg-123@smtp-relay.mailin.fr>' }),
+      };
+    };
+
+    env.emailApi.brevoApiKey = 'xkeysib-test-key';
+    env.emailApi.provider = 'brevo';
+    env.smtp.from = 'Elvory <sender@gmail.com>';
+
+    const res = await sendViaHttpApi({
+      to: 'recipient@example.com',
+      subject: 'Brevo Test',
+      html: '<p>Hello Brevo</p>',
+    });
+
+    assert.equal(capturedRequest.url, 'https://api.brevo.com/v3/smtp/email');
+    assert.equal(capturedRequest.init.headers['api-key'], 'xkeysib-test-key');
+    assert.deepEqual(capturedRequest.body.sender, { name: 'Elvory', email: 'sender@gmail.com' });
+    assert.deepEqual(capturedRequest.body.to, [{ email: 'recipient@example.com' }]);
+    assert.equal(res.delivered, true);
+    assert.equal(res.status, 'sent');
+    assert.equal(res.providerMessageId, '<brevo-msg-123@smtp-relay.mailin.fr>');
+
+    globalThis.fetch = async () => ({
+      ok: false,
+      status: 401,
+      json: async () => ({ code: 'unauthorized', message: 'Key not found' }),
+    });
+    await assert.rejects(
+      () => sendViaHttpApi({ to: 'a@b.com', subject: 'Fail', html: '<p>x</p>' }),
+      /unauthorized: Key not found/
+    );
+  } finally {
+    globalThis.fetch = prevFetch;
+    env.emailApi.brevoApiKey = prevBrevoKey;
+    env.emailApi.provider = prevProvider;
+    env.smtp.from = prevFrom;
+  }
 });
 
 test('CORS helper normalizes trailing slashes, multi-origin lists, and Vercel preview URLs', async () => {

@@ -50,5 +50,7 @@ const groupInvitationSchema = new mongoose.Schema(
 );
 
 groupInvitationSchema.index({ group: 1, invitedEmail: 1, status: 1 });
+// Automatically remove expired or resolved invitations
+groupInvitationSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 module.exports = mongoose.model('GroupInvitation', groupInvitationSchema);

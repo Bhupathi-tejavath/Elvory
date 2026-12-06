@@ -1,0 +1,24 @@
+{
+  "rewrites": [
+    {
+      "source": "/((?!api/|uploads/|assets/|sw\\.js$|firebase-messaging-sw\\.js$|site\\.webmanifest$|favicon\\.ico$|favicon\\.svg$|icon-192\\.png$|icon-512\\.png$|apple-touch-icon\\.png$|elvory-icon\\.svg$).*)",
+      "destination": "/index.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(sw\\.js|firebase-messaging-sw\\.js)",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" },
+        { "key": "Service-Worker-Allowed", "value": "/" }
+      ]
+    },
+    {
+      "source": "/site\\.webmanifest",
+      "headers": [
+        { "key": "Content-Type", "value": "application/manifest+json" },
+        { "key": "Cache-Control", "value": "no-cache" }
+      ]
+    }
+  ]
+}

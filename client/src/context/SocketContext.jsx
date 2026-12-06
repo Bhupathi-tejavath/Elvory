@@ -6,6 +6,7 @@ import {
   pushLiveNotification,
 } from '../features/notifications/notificationsSlice';
 import { useToast } from './ToastContext';
+import { showDeviceNotification, syncGrantedPushToken } from '../services/notifications';
 
 const SocketContext = createContext(null);
 
@@ -56,17 +57,34 @@ export function SocketProvider({ children }) {
                 }
               : null,
           });
+          showDeviceNotification({
+            title: notif.title,
+            body: notif.message || '',
+            link: notif.link || '/notifications',
+            tag: notif._id ? `elvory-${notif._id}` : undefined,
+          });
         }
       });
 
       setSocket(s);
+
+      // Keep FCM device token synced automatically if notification permission is already granted
+      syncGrantedPushToken(user._id).catch(() => {});
 
       const { subscribeForegroundFcm } = await import('../services/firebase');
       if (cancelled) return;
       const unsub = await subscribeForegroundFcm((payload) => {
         const title = payload.notification?.title || payload.data?.title || 'Elvory';
         const body = payload.notification?.body || payload.data?.body || '';
+        const link = payload.data?.link || '/notifications';
+        const notifId = payload.data?.notificationId;
         toast.info(`${title}${body ? `: ${body}` : ''}`);
+        showDeviceNotification({
+          title,
+          body,
+          link,
+          tag: notifId ? `elvory-${notifId}` : undefined,
+        });
         dispatch(fetchNotifications({ limit: 30 }));
       });
       if (cancelled) {

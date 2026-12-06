@@ -5,6 +5,7 @@ const Task = require('../models/Task');
 const User = require('../models/User');
 const NotificationPreference = require('../models/NotificationPreference');
 const { deliverNotificationChannels, dispatchNotification } = require('../services/notificationService');
+const { pruneExpiredDatabaseRecords } = require('../services/cleanupService');
 const { registerRepeatableSchedulers, closeNotificationQueue } = require('../queues/notificationQueue');
 const { closeSocketRedis } = require('../sockets/socketManager');
 const {
@@ -300,6 +301,8 @@ function createNotificationWorker() {
           return handleDailyWeeklyScan();
         case 'deadline-fallback-scan':
           return handleDeadlineFallbackScan();
+        case 'db-prune-scan':
+          return pruneExpiredDatabaseRecords();
         default:
           return null;
       }

@@ -8,6 +8,7 @@ const {
   handleDailyWeeklyScan,
   handleDeadlineFallbackScan,
 } = require('../workers/notificationWorker');
+const { pruneExpiredDatabaseRecords } = require('../services/cleanupService');
 
 let embeddedWorker = null;
 let embeddedWorkerConn = null;
@@ -33,12 +34,23 @@ async function startReminderJobs() {
     console.warn('[Scheduler] Could not register BullMQ schedulers:', err.message);
   }
 
+  // Prune stale DB records immediately on boot (non-blocking)
+  pruneExpiredDatabaseRecords().catch((err) => {
+    console.warn('[Cleanup] Initial DB prune error:', err.message);
+  });
+
   if (!env.runEmbeddedWorker && !fallbackTimer) {
+    let tickCount = 0;
     fallbackTimer = setInterval(async () => {
+      tickCount += 1;
       try {
         const active = await hasActiveNotificationWorkers();
         if (active) return;
-        await Promise.all([handleDeadlineFallbackScan(), handleDailyWeeklyScan()]);
+        const tasks = [handleDeadlineFallbackScan(), handleDailyWeeklyScan()];
+        if (tickCount % 5 === 0) {
+          tasks.push(pruneExpiredDatabaseRecords());
+        }
+        await Promise.all(tasks);
       } catch (err) {
         console.warn('[Scheduler:Fallback] Scan error:', err.message);
       }

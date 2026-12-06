@@ -57,6 +57,10 @@ const notificationLogSchema = new mongoose.Schema(
       type: String,
       default: undefined,
     },
+    dedupKey: {
+      type: String,
+      default: undefined,
+    },
     errorCode: {
       type: String,
       default: '',
@@ -84,6 +88,15 @@ notificationLogSchema.index(
     partialFilterExpression: { idempotencyKey: { $type: 'string' } },
   }
 );
+
+notificationLogSchema.index(
+  { user: 1, dedupKey: 1 },
+  {
+    partialFilterExpression: { dedupKey: { $type: 'string' } },
+  }
+);
+// Automatically remove delivery logs after 24 hours
+notificationLogSchema.index({ createdAt: 1 }, { expireAfterSeconds: 24 * 60 * 60 });
 
 module.exports = mongoose.model('NotificationLog', notificationLogSchema);
 module.exports.LOG_STATUSES = LOG_STATUSES;

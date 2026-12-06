@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
 const helmet = require('helmet');
 const cors = require('cors');
@@ -69,6 +71,19 @@ app.use('/api/analytics', analyticsRoutes);
 app.use('/api/groups', groupRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/admin', adminRoutes);
+
+// Optional monolithic deployment: serve built React SPA with history fallback when SERVE_CLIENT=true
+const clientDistDir = path.resolve(__dirname, '../client/dist');
+const clientIndexPath = path.join(clientDistDir, 'index.html');
+if (env.serveClient && fs.existsSync(clientIndexPath)) {
+  app.use(express.static(clientDistDir));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api/') || req.path.startsWith('/uploads/')) {
+      return next();
+    }
+    return res.sendFile(clientIndexPath);
+  });
+}
 
 app.use(notFoundHandler);
 app.use(errorHandler);

@@ -55,5 +55,7 @@ const deviceTokenSchema = new mongoose.Schema(
 );
 
 deviceTokenSchema.index({ user: 1, isActive: 1 });
+// Automatically remove invalidated device tokens 24 hours after invalidation
+deviceTokenSchema.index({ invalidatedAt: 1 }, { expireAfterSeconds: 24 * 60 * 60 });
 
 module.exports = mongoose.model('DeviceToken', deviceTokenSchema);

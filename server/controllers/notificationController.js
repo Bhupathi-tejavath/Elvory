@@ -22,7 +22,7 @@ const listNotifications = asyncHandler(async (req, res) => {
 
   const [notifications, total, unreadCount] = await Promise.all([
     Notification.find(filter)
-      .sort({ createdAt: -1 })
+      .sort({ isRead: 1, createdAt: -1 })
       .skip((pageNum - 1) * limitNum)
       .limit(limitNum),
     Notification.countDocuments(filter),

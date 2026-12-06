@@ -343,12 +343,14 @@ const respondToInvitation = asyncHandler(async (req, res) => {
 
   if (action === 'reject') {
     invitation.status = 'rejected';
+    invitation.expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
     await invitation.save();
     return res.json({ success: true, message: 'Invitation declined.', invitation });
   }
 
   invitation.status = 'accepted';
   invitation.invitedUser = req.user._id;
+  invitation.expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
   await invitation.save();
 
   const existingMember = await GroupMember.findOne({

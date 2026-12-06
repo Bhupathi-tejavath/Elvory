@@ -21,8 +21,13 @@ import {
   Globe,
   Megaphone,
   AlertTriangle,
+  BellRing,
+  Download,
 } from 'lucide-react';
 import api from '../services/api';
+import { getNotificationPermissionState } from '../services/firebase';
+import { enableDeviceNotifications, showDeviceNotification } from '../services/notifications';
+import { useToast } from '../context/ToastContext';
 import { logoutUser } from '../features/auth/authSlice';
 import {
   fetchNotifications,
@@ -62,6 +67,7 @@ export default function AppLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const { theme, toggleTheme } = useTheme();
+  const toast = useToast();
 
   const [collapsed, setCollapsed] = useState(() => {
     try {
@@ -73,6 +79,16 @@ export default function AppLayout() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   const [platformStatus, setPlatformStatus] = useState({ announcementBanner: '', maintenanceMode: false });
+  const [notifPermission, setNotifPermission] = useState(() => getNotificationPermissionState());
+  const [enablingPush, setEnablingPush] = useState(false);
+  const [pushBannerDismissed, setPushBannerDismissed] = useState(() => {
+    try {
+      return sessionStorage.getItem('elvory_push_prompt_dismissed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [installPromptEvent, setInstallPromptEvent] = useState(null);
   const bellRef = useRef(null);
 
   useEffect(() => {
@@ -84,9 +100,25 @@ export default function AppLayout() {
       })
       .catch(() => {});
 
-    const onFocus = () => dispatch(fetchNotifications({ limit: 20 }));
+    const onFocus = () => {
+      dispatch(fetchNotifications({ limit: 20 }));
+      setNotifPermission(getNotificationPermissionState());
+    };
     window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
+
+    const onBeforeInstallPrompt = (e) => {
+      e.preventDefault();
+      setInstallPromptEvent(e);
+    };
+    const onAppInstalled = () => setInstallPromptEvent(null);
+    window.addEventListener('beforeinstallprompt', onBeforeInstallPrompt);
+    window.addEventListener('appinstalled', onAppInstalled);
+
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', onAppInstalled);
+    };
   }, [dispatch]);
 
   useEffect(() => {
@@ -119,6 +151,46 @@ export default function AppLayout() {
   const handleLogout = async () => {
     await dispatch(logoutUser());
     navigate('/login');
+  };
+
+  const handleEnablePushBanner = async () => {
+    setEnablingPush(true);
+    try {
+      const result = await enableDeviceNotifications();
+      setNotifPermission(getNotificationPermissionState());
+      toast.success(
+        result.mode === 'fcm'
+          ? 'Device notifications enabled! You will receive alerts even when Elvory is closed.'
+          : 'Browser notifications enabled!'
+      );
+      await showDeviceNotification({
+        title: 'Elvory Notifications Enabled',
+        body: 'Task deadlines and updates will appear here like native app alerts.',
+        link: '/notifications',
+        tag: `elvory-enabled-${Date.now()}`,
+      });
+    } catch (err) {
+      setNotifPermission(getNotificationPermissionState());
+      toast.error(err.message || 'Could not enable device notifications');
+    } finally {
+      setEnablingPush(false);
+    }
+  };
+
+  const handleDismissPushBanner = () => {
+    setPushBannerDismissed(true);
+    try {
+      sessionStorage.setItem('elvory_push_prompt_dismissed', 'true');
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleInstallApp = async () => {
+    if (!installPromptEvent) return;
+    installPromptEvent.prompt();
+    await installPromptEvent.userChoice.catch(() => {});
+    setInstallPromptEvent(null);
   };
 
   const isSecondaryActive =
@@ -439,6 +511,17 @@ export default function AppLayout() {
           </div>
 
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+            {installPromptEvent && (
+              <button
+                type="button"
+                onClick={handleInstallApp}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-primary-soft text-primary text-xs font-semibold hover:bg-primary hover:text-primary-foreground transition-colors"
+                title="Install Elvory App"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Install App</span>
+              </button>
+            )}
             <div className="relative" ref={bellRef}>
               <button
                 type="button"
@@ -555,6 +638,37 @@ export default function AppLayout() {
                   {platformStatus.announcementBanner}
                 </span>
               )}
+            </div>
+          </div>
+        )}
+
+        {notifPermission === 'default' && !pushBannerDismissed && (
+          <div className="border-b border-line bg-elevated/90 px-3.5 sm:px-6 py-2 text-xs">
+            <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-ink min-w-0">
+                <BellRing className="w-4 h-4 text-primary shrink-0" />
+                <span className="truncate sm:whitespace-normal">
+                  Enable device notifications to receive task alerts in your phone/desktop status bar even when Elvory is in the background.
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleEnablePushBanner}
+                  disabled={enablingPush}
+                  className="px-3 py-1 rounded-lg bg-primary text-primary-foreground font-semibold hover:bg-primary-hover transition-colors disabled:opacity-60"
+                >
+                  {enablingPush ? 'Enabling...' : 'Enable Alerts'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDismissPushBanner}
+                  aria-label="Dismiss notification prompt"
+                  className="p-1 rounded-lg text-muted hover:text-ink hover:bg-subtle transition-colors"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           </div>
         )}

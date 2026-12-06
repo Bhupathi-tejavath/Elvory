@@ -177,12 +177,15 @@ CLIENT_URL=http://localhost:5173
 
 REDIS_URL=
 
-EMAIL_HOST=smtp.gmail.com
-EMAIL_PORT=587
-EMAIL_SECURE=false
-EMAIL_USER=
-EMAIL_PASS=
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=
+SMTP_PASS=
 EMAIL_FROM=
+# Optional HTTPS fallback if cloud host blocks outbound SMTP ports:
+# RESEND_API_KEY=
+# BREVO_API_KEY=
 
 FIREBASE_PROJECT_ID=
 FIREBASE_CLIENT_EMAIL=

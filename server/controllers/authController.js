@@ -296,9 +296,16 @@ const resendVerification = asyncHandler(async (req, res) => {
     errorMessage: emailResult.reason || '',
   });
 
+  if (emailResult.status === 'failed') {
+    throw new AppError(`Failed to send verification email: ${emailResult.reason}`, 502);
+  }
+
   res.json({
     success: true,
-    message: 'Verification link sent.',
+    message: emailResult.skipped
+      ? 'Email provider not configured on server.'
+      : 'Verification link sent.',
+    emailStatus: emailResult.status,
     ...(env.nodeEnv === 'development' && emailResult.skipped ? { devVerificationToken: rawVerifyToken } : {}),
   });
 });

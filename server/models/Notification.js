@@ -104,7 +104,7 @@ const notificationSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-notificationSchema.index({ user: 1, createdAt: -1 });
+notificationSchema.index({ user: 1, isRead: 1, createdAt: -1 });
 notificationSchema.index(
   { user: 1, dedupKey: 1 },
   {
@@ -112,6 +112,10 @@ notificationSchema.index(
     partialFilterExpression: { dedupKey: { $type: 'string' } },
   }
 );
+// Automatically remove seen notifications 10 minutes after readAt
+notificationSchema.index({ readAt: 1 }, { expireAfterSeconds: 600 });
+// Automatically remove unread/stale notifications after 7 days
+notificationSchema.index({ createdAt: 1 }, { expireAfterSeconds: 7 * 24 * 60 * 60 });
 
 module.exports = mongoose.model('Notification', notificationSchema);
 module.exports.NOTIFICATION_TYPES = NOTIFICATION_TYPES;

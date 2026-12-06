@@ -27,8 +27,8 @@ import { useToast } from '../context/ToastContext';
 import {
   getNotificationPermissionState,
   isFirebaseClientConfigured,
-  requestFcmDeviceToken,
 } from '../services/firebase';
+import { enableDeviceNotifications, showDeviceNotification } from '../services/notifications';
 
 const EVENT_LABELS = [
   { key: 'task_deadline_approaching', label: '10-minute pre-task reminder' },
@@ -168,10 +168,19 @@ export default function NotificationsPage() {
   const handleEnableFcmBrowserPush = async () => {
     setFcmRegistering(true);
     try {
-      const { token, platform, deviceName } = await requestFcmDeviceToken();
+      const result = await enableDeviceNotifications();
       setPermissionState(getNotificationPermissionState());
-      await api.post('/notifications/devices', { token, platform, deviceName });
-      toast.success('Push notifications enabled for this device!');
+      if (result.mode === 'fcm') {
+        toast.success('Push notifications enabled for this device!');
+      } else {
+        toast.success('Browser system notifications enabled! (Configure VITE_FIREBASE_* for closed-app push)');
+      }
+      await showDeviceNotification({
+        title: 'Elvory Device Alerts Active',
+        body: 'You will now receive system notifications on this device.',
+        link: '/notifications',
+        tag: `elvory-test-perm-${Date.now()}`,
+      });
       loadPrefsAndDevices();
     } catch (err) {
       setPermissionState(getNotificationPermissionState());
@@ -644,8 +653,8 @@ export default function NotificationsPage() {
                 <BellRing className="w-3.5 h-3.5" />
               )}
               {isFirebaseClientConfigured()
-                ? 'Enable Browser Push & Register Device'
-                : 'Enable Push (Configure VITE_FIREBASE_* env)'}
+                ? 'Enable Device Push & Register Device'
+                : 'Enable Browser System Notifications'}
             </button>
 
             <form onSubmit={handleRegisterManualDevice} className="flex flex-col sm:flex-row gap-2 pt-1">

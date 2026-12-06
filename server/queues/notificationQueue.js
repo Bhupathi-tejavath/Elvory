@@ -149,6 +149,12 @@ async function registerRepeatableSchedulers() {
     { every: 60000 },
     { name: 'deadline-fallback-scan', data: {} }
   );
+
+  await queue.upsertJobScheduler(
+    'scheduler:db-prune-scan',
+    { every: 5 * 60 * 1000 },
+    { name: 'db-prune-scan', data: {} }
+  );
 }
 
 async function closeNotificationQueue() {

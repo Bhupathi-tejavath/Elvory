@@ -36,7 +36,6 @@ const activityLogSchema = new mongoose.Schema(
     occurredAt: {
       type: Date,
       default: Date.now,
-      index: true,
     },
   },
   { timestamps: true }
@@ -44,5 +43,7 @@ const activityLogSchema = new mongoose.Schema(
 
 activityLogSchema.index({ user: 1, occurredAt: -1 });
 activityLogSchema.index({ group: 1, occurredAt: -1 });
+// Automatically remove activity history after 12 hours
+activityLogSchema.index({ occurredAt: 1 }, { expireAfterSeconds: 12 * 60 * 60 });
 
 module.exports = mongoose.model('ActivityLog', activityLogSchema);

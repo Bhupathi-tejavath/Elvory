@@ -1,6 +1,7 @@
 const Task = require('../models/Task');
 const GroupMember = require('../models/GroupMember');
 const ActivityLog = require('../models/ActivityLog');
+const DailyStat = require('../models/DailyStat');
 const {
   safeTimezone,
   formatDateKey,
@@ -27,30 +28,34 @@ function getIntensityLevel(percentage, completedCount) {
 }
 
 /**
- * Builds daily task buckets in the user's timezone for accurate heatmap & streaks.
+ * Builds daily task buckets in the user's timezone by merging live Task records
+ * with lightweight DailyStat counters (retained after completed tasks are pruned).
  */
 async function buildUserDailyStats(userId, timezone = 'UTC') {
   const tz = safeTimezone(timezone);
   const todayKey = formatDateKey(new Date(), tz);
 
-  // Include personal tasks owned by user AND group tasks assigned to user
-  const tasks = await Task.find({
-    $or: [
-      { scope: 'personal', user: userId },
-      { scope: 'group', assignedTo: userId },
-    ],
-  }).select('title status completedAt dueDate deadline createdAt priority scope group');
+  // Include personal tasks owned by user AND group tasks assigned to user, plus archived daily counters
+  const [tasks, archivedStats] = await Promise.all([
+    Task.find({
+      $or: [
+        { scope: 'personal', user: userId },
+        { scope: 'group', assignedTo: userId },
+      ],
+    }).select('title status completedAt dueDate deadline createdAt priority scope group'),
+    DailyStat.find({ user: userId }).select('dateKey completedCount totalCount'),
+  ]);
 
-  const dayMap = new Map();
+  const liveMap = new Map();
 
-  function ensureBucket(key) {
-    if (!dayMap.has(key)) {
-      dayMap.set(key, {
+  function ensureLiveBucket(key) {
+    if (!liveMap.has(key)) {
+      liveMap.set(key, {
         completedIds: new Set(),
         scheduledIds: new Set(),
       });
     }
-    return dayMap.get(key);
+    return liveMap.get(key);
   }
 
   for (const task of tasks) {
@@ -60,7 +65,7 @@ async function buildUserDailyStats(userId, timezone = 'UTC') {
     if (task.status === 'completed' && task.completedAt) {
       const compKey = formatDateKey(task.completedAt, tz);
       if (compKey && compKey <= todayKey) {
-        const b = ensureBucket(compKey);
+        const b = ensureLiveBucket(compKey);
         b.completedIds.add(idStr);
         b.scheduledIds.add(idStr);
       }
@@ -71,7 +76,7 @@ async function buildUserDailyStats(userId, timezone = 'UTC') {
     if (targetDate) {
       const schedKey = formatDateKey(targetDate, tz);
       if (schedKey && schedKey <= todayKey) {
-        const b = ensureBucket(schedKey);
+        const b = ensureLiveBucket(schedKey);
         b.scheduledIds.add(idStr);
         if (task.status === 'completed') {
           b.completedIds.add(idStr);
@@ -80,7 +85,25 @@ async function buildUserDailyStats(userId, timezone = 'UTC') {
     }
   }
 
-  return { dayMap, todayKey, tz, tasks };
+  const dayMap = new Map();
+  for (const [key, b] of liveMap.entries()) {
+    dayMap.set(key, {
+      completedCount: b.completedIds.size,
+      totalCount: b.scheduledIds.size,
+    });
+  }
+
+  let archivedCompletedTotal = 0;
+  for (const stat of archivedStats) {
+    archivedCompletedTotal += stat.completedCount || 0;
+    if (!stat.dateKey || stat.dateKey > todayKey) continue;
+    const cur = dayMap.get(stat.dateKey) || { completedCount: 0, totalCount: 0 };
+    cur.completedCount += stat.completedCount || 0;
+    cur.totalCount += stat.totalCount || 0;
+    dayMap.set(stat.dateKey, cur);
+  }
+
+  return { dayMap, todayKey, tz, tasks, archivedCompletedTotal };
 }
 
 /**
@@ -89,7 +112,7 @@ async function buildUserDailyStats(userId, timezone = 'UTC') {
 function calculateStreaks(dayMap, todayKey) {
   const activeDates = [];
   for (const [key, bucket] of dayMap.entries()) {
-    if (key <= todayKey && bucket.completedIds.size > 0) {
+    if (key <= todayKey && bucket.completedCount > 0) {
       activeDates.push(key);
     }
   }
@@ -163,8 +186,8 @@ async function getContributionHeatmap(userId, timezone = 'UTC', yearParam, month
     const isFuture = dateKey > todayKey;
     const bucket = !isFuture ? dayMap.get(dateKey) : null;
 
-    const completedCount = bucket ? bucket.completedIds.size : 0;
-    const totalCount = bucket ? bucket.scheduledIds.size : 0;
+    const completedCount = bucket ? bucket.completedCount : 0;
+    const totalCount = bucket ? bucket.totalCount : 0;
     const completionPercentage =
       totalCount > 0 ? Math.min(100, Math.round((completedCount / totalCount) * 100)) : 0;
 
@@ -272,20 +295,26 @@ async function getDayActivityDetail(userId, dateKey, timezone = 'UTC') {
   const approxEnd = new Date(`${dateKey}T23:59:59.999Z`);
   approxEnd.setUTCDate(approxEnd.getUTCDate() + 1);
 
-  const rawActivities = await ActivityLog.find({
-    user: userId,
-    occurredAt: { $gte: approxStart, $lte: approxEnd },
-  })
-    .populate('task', 'title status')
-    .populate('group', 'name')
-    .sort({ occurredAt: -1 })
-    .limit(100);
+  const [rawActivities, archivedDay] = await Promise.all([
+    ActivityLog.find({
+      user: userId,
+      occurredAt: { $gte: approxStart, $lte: approxEnd },
+    })
+      .populate('task', 'title status')
+      .populate('group', 'name')
+      .sort({ occurredAt: -1 })
+      .limit(100),
+    DailyStat.findOne({ user: userId, dateKey }).select('completedCount totalCount'),
+  ]);
 
   const activities = rawActivities.filter((a) => formatDateKey(a.occurredAt, tz) === dateKey);
 
-  const totalTasks = completedTasks.length + pendingTasks.length;
+  const archivedCompleted = !isFuture ? archivedDay?.completedCount || 0 : 0;
+  const archivedTotal = !isFuture ? archivedDay?.totalCount || 0 : 0;
+  const completedCount = completedTasks.length + archivedCompleted;
+  const totalTasks = completedTasks.length + pendingTasks.length + archivedTotal;
   const completionPercentage =
-    totalTasks > 0 ? Math.round((completedTasks.length / totalTasks) * 100) : 0;
+    totalTasks > 0 ? Math.min(100, Math.round((completedCount / totalTasks) * 100)) : 0;
 
   return {
     date: dateKey,
@@ -294,7 +323,7 @@ async function getDayActivityDetail(userId, dateKey, timezone = 'UTC') {
     completedTasks,
     pendingTasks,
     totalTasks,
-    completedCount: completedTasks.length,
+    completedCount,
     pendingCount: pendingTasks.length,
     completionPercentage,
     activities,
@@ -343,12 +372,15 @@ async function getPersonalDashboard(user) {
     })
     .slice(0, 8);
 
-  const { dayMap } = await buildUserDailyStats(user._id, tz);
+  const { dayMap, archivedCompletedTotal } = await buildUserDailyStats(user._id, tz);
   const { currentStreak, longestStreak } = calculateStreaks(dayMap, todayKey);
 
+  const combinedCompletedTasks = completedTasks + archivedCompletedTotal;
+  const combinedTotalTasks = pendingTasks + combinedCompletedTasks;
+
   const todayBucket = dayMap.get(todayKey);
-  const todayCompletedCount = todayBucket ? todayBucket.completedIds.size : 0;
-  const todayTotalCount = todayBucket ? todayBucket.scheduledIds.size : 0;
+  const todayCompletedCount = todayBucket ? todayBucket.completedCount : 0;
+  const todayTotalCount = todayBucket ? todayBucket.totalCount : 0;
   const dailyCompletionPercentage =
     todayTotalCount > 0 ? Math.min(100, Math.round((todayCompletedCount / todayTotalCount) * 100)) : 0;
 
@@ -357,8 +389,8 @@ async function getPersonalDashboard(user) {
   for (let i = 6; i >= 0; i -= 1) {
     const key = addDaysToDateKey(todayKey, -i);
     const bucket = dayMap.get(key);
-    const completed = bucket ? bucket.completedIds.size : 0;
-    const total = bucket ? bucket.scheduledIds.size : 0;
+    const completed = bucket ? bucket.completedCount : 0;
+    const total = bucket ? bucket.totalCount : 0;
     const [y, m, d] = key.split('-').map(Number);
     const label = new Intl.DateTimeFormat('en-US', {
       weekday: 'short',
@@ -392,8 +424,8 @@ async function getPersonalDashboard(user) {
 
   return {
     stats: {
-      totalTasks,
-      completedTasks,
+      totalTasks: combinedTotalTasks,
+      completedTasks: combinedCompletedTasks,
       pendingTasks,
       overdueTasksCount: overdueTasks.length,
       todaysTasksCount: todaysTasks.length,

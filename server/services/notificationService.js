@@ -102,6 +102,7 @@ async function upsertChannelLog({
   errorCode = '',
   errorMessage = '',
   metadata = {},
+  dedupKey = undefined,
 }) {
   const provider = CHANNEL_TO_PROVIDER[channel] || 'socket_io';
   const idempotencyKey = notificationId ? `${notificationId}:${channel}` : undefined;
@@ -119,6 +120,7 @@ async function upsertChannelLog({
     errorCode,
     errorMessage,
     metadata,
+    ...(dedupKey ? { dedupKey } : {}),
     ...(status === 'sent' ? { sentAt: new Date() } : {}),
     ...(status === 'delivered' ? { deliveredAt: new Date() } : {}),
     ...(status === 'failed' ? { failedAt: new Date() } : {}),
@@ -159,125 +161,124 @@ async function deliverNotificationChannels({
     await Notification.updateOne({ _id: notificationId }, { $set: { status: 'processing' } });
   }
 
-  const results = [];
+  const dedupKey = metadata?.dedupKey;
   let hasRetryableFailure = false;
 
-  for (const channel of channels) {
-    // Prevent re-sending a channel that already succeeded on a previous attempt
-    if (notificationId) {
-      const existingSuccess = await NotificationLog.findOne({
-        idempotencyKey: `${notificationId}:${channel}`,
-        status: { $in: ['sent', 'delivered'] },
-      });
-      if (existingSuccess) {
-        results.push(existingSuccess);
-        continue;
-      }
-    }
-
-    if (channel === 'in_app') {
-      if (!metadata?.inAppEmitted) {
-        const notifDoc = notificationId ? await Notification.findById(notificationId) : null;
-        if (notifDoc) {
-          emitToUser(userId, 'notification:new', notifDoc);
+  const results = (
+    await Promise.all(
+      channels.map(async (channel) => {
+        // Prevent re-sending a channel that already succeeded on a previous attempt
+        if (notificationId) {
+          const existingSuccess = await NotificationLog.findOne({
+            idempotencyKey: `${notificationId}:${channel}`,
+            status: { $in: ['sent', 'delivered'] },
+          });
+          if (existingSuccess) {
+            return existingSuccess;
+          }
         }
-      }
-      const log = await upsertChannelLog({
-        notificationId,
-        userId,
-        channel: 'in_app',
-        eventType: type,
-        recipient: String(userId),
-        status: 'sent',
-        attempt,
-      });
-      results.push(log);
-      continue;
-    }
 
-    if (channel === 'email') {
-      if (pref.channels?.email === false) {
-        const log = await upsertChannelLog({
-          notificationId,
-          userId,
-          channel: 'email',
-          eventType: type,
-          recipient: user.email || '',
-          status: 'skipped',
-          attempt,
-          errorMessage: 'Email channel disabled by user preference',
-        });
-        results.push(log);
-        continue;
-      }
-      const res = await sendEmail({
-        to: user.email,
-        subject: `[Elvory] ${title}`,
-        html: wrapEmailLayout(
-          title,
-          `<p>${escapeHtml(message)}</p>
-           ${
-             link
-               ? `<p style="margin-top:20px;"><a href="${env.clientUrl}${link}" style="background:#D97D48;color:#0E0E10;padding:10px 18px;border-radius:10px;text-decoration:none;font-weight:600;display:inline-block;">View in Elvory</a></p>`
-               : ''
-           }`
-        ),
-      });
-      if (res.status === 'failed') hasRetryableFailure = true;
-      const log = await upsertChannelLog({
-        notificationId,
-        userId,
-        channel: 'email',
-        eventType: type,
-        recipient: user.email,
-        status: res.status,
-        providerMessageId: res.providerMessageId,
-        attempt,
-        errorMessage: res.reason || '',
-      });
-      results.push(log);
-      continue;
-    }
+        if (channel === 'in_app') {
+          if (!metadata?.inAppEmitted) {
+            const notifDoc = notificationId ? await Notification.findById(notificationId) : null;
+            if (notifDoc) {
+              emitToUser(userId, 'notification:new', notifDoc);
+            }
+          }
+          return upsertChannelLog({
+            notificationId,
+            userId,
+            channel: 'in_app',
+            eventType: type,
+            recipient: String(userId),
+            status: 'sent',
+            attempt,
+            dedupKey,
+          });
+        }
 
-    if (channel === 'push') {
-      if (!pref.channels?.push || !pref.consent?.pushOptIn) {
-        const log = await upsertChannelLog({
-          notificationId,
-          userId,
-          channel: 'push',
-          eventType: type,
-          recipient: '0 device(s)',
-          status: 'skipped',
-          attempt,
-          errorMessage: 'Push notification permission not granted or disabled',
-        });
-        results.push(log);
-        continue;
-      }
-      const res = await sendFcmToUser({
-        userId,
-        title,
-        body: message,
-        link: link || '/notifications',
-        data: { type, notificationId: notificationId ? String(notificationId) : '', ...metadata },
-      });
-      if (res.status === 'failed') hasRetryableFailure = true;
-      const log = await upsertChannelLog({
-        notificationId,
-        userId,
-        channel: 'push',
-        eventType: type,
-        recipient: `${res.results?.length || 0} device(s)`,
-        status: res.status,
-        providerMessageId: res.providerMessageId || '',
-        attempt,
-        errorCode: res.errorCode || '',
-        errorMessage: res.error || '',
-        metadata: { deviceResults: res.results || [] },
-      });
-      results.push(log);
-    }
-  }
+        if (channel === 'email') {
+          if (pref.channels?.email === false) {
+            return upsertChannelLog({
+              notificationId,
+              userId,
+              channel: 'email',
+              eventType: type,
+              recipient: user.email || '',
+              status: 'skipped',
+              attempt,
+              errorMessage: 'Email channel disabled by user preference',
+            });
+          }
+          const res = await sendEmail({
+            to: user.email,
+            subject: `[Elvory] ${title}`,
+            html: wrapEmailLayout(
+              title,
+              `<p>${escapeHtml(message)}</p>
+               ${
+                 link
+                   ? `<p style="margin-top:20px;"><a href="${env.clientUrl}${link}" style="background:#D97D48;color:#0E0E10;padding:10px 18px;border-radius:10px;text-decoration:none;font-weight:600;display:inline-block;">View in Elvory</a></p>`
+                   : ''
+               }`
+            ),
+          });
+          if (res.status === 'failed') hasRetryableFailure = true;
+          return upsertChannelLog({
+            notificationId,
+            userId,
+            channel: 'email',
+            eventType: type,
+            recipient: user.email,
+            status: res.status,
+            providerMessageId: res.providerMessageId,
+            attempt,
+            errorMessage: res.reason || '',
+            dedupKey,
+          });
+        }
+
+        if (channel === 'push') {
+          if (!pref.channels?.push || !pref.consent?.pushOptIn) {
+            return upsertChannelLog({
+              notificationId,
+              userId,
+              channel: 'push',
+              eventType: type,
+              recipient: '0 device(s)',
+              status: 'skipped',
+              attempt,
+              errorMessage: 'Push notification permission not granted or disabled',
+            });
+          }
+          const res = await sendFcmToUser({
+            userId,
+            title,
+            body: message,
+            link: link || '/notifications',
+            data: { type, notificationId: notificationId ? String(notificationId) : '', ...metadata },
+          });
+          if (res.status === 'failed') hasRetryableFailure = true;
+          return upsertChannelLog({
+            notificationId,
+            userId,
+            channel: 'push',
+            eventType: type,
+            recipient: `${res.results?.length || 0} device(s)`,
+            status: res.status,
+            providerMessageId: res.providerMessageId || '',
+            attempt,
+            errorCode: res.errorCode || '',
+            errorMessage: res.error || '',
+            metadata: { deviceResults: res.results || [] },
+            dedupKey,
+          });
+        }
+
+        return null;
+      })
+    )
+  ).filter(Boolean);
 
   if (notificationId) {
     await syncNotificationStatusFromLogs(notificationId);
@@ -315,6 +316,9 @@ async function dispatchNotification({
   if (dedupKey) {
     const existing = await Notification.findOne({ user: userId, dedupKey });
     if (existing) return existing;
+
+    const alreadyLogged = await NotificationLog.findOne({ user: userId, dedupKey }).select('_id');
+    if (alreadyLogged) return null;
   }
 
   let notification;
@@ -351,7 +355,7 @@ async function dispatchNotification({
     title,
     message,
     link,
-    metadata: { ...metadata, inAppEmitted },
+    metadata: { ...metadata, inAppEmitted, ...(dedupKey ? { dedupKey } : {}) },
   };
 
   if (syncReturnLogs || env.isTest) {
@@ -361,7 +365,8 @@ async function dispatchNotification({
   }
 
   try {
-    const workerAvailable = await hasActiveNotificationWorkers();
+    const queueEnabled = env.runEmbeddedWorker || env.useExternalWorker;
+    const workerAvailable = queueEnabled ? await hasActiveNotificationWorkers() : false;
     if (!workerAvailable) {
       await deliverNotificationChannels(payload);
       return notification;

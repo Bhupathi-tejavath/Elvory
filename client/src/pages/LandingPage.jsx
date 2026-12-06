@@ -1,4 +1,6 @@
-import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useSelector } from 'react-redux';
 import {
   CheckCircle2,
   Flame,
@@ -12,6 +14,7 @@ import {
   Sparkles,
   Layers,
   Clock,
+  Download,
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { BrandMark } from '../components/ui/Common';
@@ -66,6 +69,46 @@ const HEATMAP_SHADES = [
 
 export default function LandingPage() {
   const { theme, toggleTheme } = useTheme();
+  const { user, initialized } = useSelector((state) => state.auth);
+  const navigate = useNavigate();
+  const [installPromptEvent, setInstallPromptEvent] = useState(null);
+
+  useEffect(() => {
+    if (!initialized) return;
+    const isStandalone =
+      window.matchMedia?.('(display-mode: standalone)').matches ||
+      window.navigator?.standalone === true;
+    if (isStandalone) {
+      if (user) {
+        navigate(user.role === 'admin' ? '/admin' : '/dashboard', { replace: true });
+      } else {
+        navigate('/login', { replace: true });
+      }
+    }
+  }, [initialized, user, navigate]);
+
+  useEffect(() => {
+    const onBeforeInstallPrompt = (e) => {
+      e.preventDefault();
+      setInstallPromptEvent(e);
+    };
+    const onAppInstalled = () => setInstallPromptEvent(null);
+    window.addEventListener('beforeinstallprompt', onBeforeInstallPrompt);
+    window.addEventListener('appinstalled', onAppInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', onAppInstalled);
+    };
+  }, []);
+
+  const handleInstallApp = async () => {
+    if (!installPromptEvent) return;
+    installPromptEvent.prompt();
+    await installPromptEvent.userChoice.catch(() => {});
+    setInstallPromptEvent(null);
+  };
+
+  const dashboardHref = user?.role === 'admin' ? '/admin' : '/dashboard';
 
   return (
     <div className="min-h-screen bg-main text-ink relative overflow-hidden">
@@ -88,6 +131,16 @@ export default function LandingPage() {
           </Link>
 
           <div className="flex items-center gap-1 sm:gap-2.5">
+            {installPromptEvent && (
+              <button
+                type="button"
+                onClick={handleInstallApp}
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-primary-soft text-primary hover:bg-primary hover:text-primary-foreground transition-colors whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Install App</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={toggleTheme}
@@ -100,18 +153,29 @@ export default function LandingPage() {
                 <Moon className="w-4 h-4 sm:w-5 sm:h-5" />
               )}
             </button>
-            <Link
-              to="/login"
-              className="px-2.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-ink hover:bg-subtle transition-colors whitespace-nowrap"
-            >
-              Sign In
-            </Link>
-            <Link
-              to="/register"
-              className="px-2.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-primary hover:bg-primary-hover text-primary-foreground shadow-soft transition-colors whitespace-nowrap"
-            >
-              Get Started
-            </Link>
+            {user ? (
+              <Link
+                to={dashboardHref}
+                className="px-2.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-primary hover:bg-primary-hover text-primary-foreground shadow-soft transition-colors whitespace-nowrap"
+              >
+                Open Dashboard
+              </Link>
+            ) : (
+              <>
+                <Link
+                  to="/login"
+                  className="px-2.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-ink hover:bg-subtle transition-colors whitespace-nowrap"
+                >
+                  Sign In
+                </Link>
+                <Link
+                  to="/register"
+                  className="px-2.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-primary hover:bg-primary-hover text-primary-foreground shadow-soft transition-colors whitespace-nowrap"
+                >
+                  Get Started
+                </Link>
+              </>
+            )}
           </div>
         </div>
       </header>
@@ -138,12 +202,29 @@ export default function LandingPage() {
           </p>
 
           <div className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3">
-            <Link to="/register" className="tf-btn-primary px-6 py-3 text-sm">
-              Start Free Workspace <ArrowRight className="w-4 h-4" />
-            </Link>
-            <Link to="/login" className="tf-btn-secondary px-6 py-3 text-sm">
-              Sign In to Account
-            </Link>
+            {user ? (
+              <Link to={dashboardHref} className="tf-btn-primary px-6 py-3 text-sm">
+                Open My Workspace <ArrowRight className="w-4 h-4" />
+              </Link>
+            ) : (
+              <>
+                <Link to="/register" className="tf-btn-primary px-6 py-3 text-sm">
+                  Start Free Workspace <ArrowRight className="w-4 h-4" />
+                </Link>
+                <Link to="/login" className="tf-btn-secondary px-6 py-3 text-sm">
+                  Sign In to Account
+                </Link>
+              </>
+            )}
+            {installPromptEvent && (
+              <button
+                type="button"
+                onClick={handleInstallApp}
+                className="tf-btn-secondary px-6 py-3 text-sm"
+              >
+                <Download className="w-4 h-4" /> Install App
+              </button>
+            )}
           </div>
         </div>
 

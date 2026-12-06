@@ -90,7 +90,9 @@ export async function requestFcmDeviceToken() {
   }
 
   const qs = new URLSearchParams(firebaseConfig).toString();
-  const registration = await navigator.serviceWorker.register(`/firebase-messaging-sw.js?${qs}`);
+  const registration = await navigator.serviceWorker.register(`/firebase-messaging-sw.js?${qs}`, {
+    scope: '/firebase-cloud-messaging-push-scope',
+  });
 
   const app = getFirebaseClientApp(initializeApp, getApps);
   const messaging = getMessaging(app);
@@ -127,7 +129,9 @@ export async function getCurrentFcmTokenIfGranted() {
   if (!supported || !('serviceWorker' in navigator)) return null;
 
   const qs = new URLSearchParams(firebaseConfig).toString();
-  const registration = await navigator.serviceWorker.register(`/firebase-messaging-sw.js?${qs}`);
+  const registration = await navigator.serviceWorker.register(`/firebase-messaging-sw.js?${qs}`, {
+    scope: '/firebase-cloud-messaging-push-scope',
+  });
   const app = getFirebaseClientApp(initializeApp, getApps);
   const messaging = getMessaging(app);
   return getToken(messaging, {
