@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Flame, Trophy, CalendarCheck, CheckCircle2, Sparkles, Award } from 'lucide-react';
 import api from '../services/api';
-import { ErrorState, LoadingSpinner } from '../components/ui/Common';
-import ContributionHeatmap from '../components/heatmap/ContributionHeatmap';
-import DayActivityPanel from '../components/heatmap/DayActivityPanel';
+import { ErrorState, LoadingSpinner, Skeleton } from '../components/ui/Common';
 import { useToast } from '../context/ToastContext';
+
+const ContributionHeatmap = lazy(() => import('../components/heatmap/ContributionHeatmap'));
+const DayActivityPanel = lazy(() => import('../components/heatmap/DayActivityPanel'));
 
 const MONTHS = [
   { value: '', label: 'Full Year' },
@@ -155,24 +156,28 @@ export default function ContributionsPage() {
         ) : error ? (
           <ErrorState title="Could not load heatmap" description={error} onRetry={loadHeatmap} />
         ) : (
-          <ContributionHeatmap
-            days={heatmap?.days || []}
-            selectedDate={selectedDay}
-            onSelectDate={handleSelectDate}
-            month={month ? Number(month) : null}
-          />
+          <Suspense fallback={<Skeleton className="h-44 w-full" />}>
+            <ContributionHeatmap
+              days={heatmap?.days || []}
+              selectedDate={selectedDay}
+              onSelectDate={handleSelectDate}
+              month={month ? Number(month) : null}
+            />
+          </Suspense>
         )}
       </div>
 
       {selectedDay && (
-        <DayActivityPanel
-          detail={dayDetail}
-          loading={dayLoading}
-          onClose={() => {
-            setSelectedDay(null);
-            setDayDetail(null);
-          }}
-        />
+        <Suspense fallback={<Skeleton className="h-32 w-full" />}>
+          <DayActivityPanel
+            detail={dayDetail}
+            loading={dayLoading}
+            onClose={() => {
+              setSelectedDay(null);
+              setDayDetail(null);
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

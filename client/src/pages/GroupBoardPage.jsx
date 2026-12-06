@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import {
@@ -26,8 +26,9 @@ import {
   Modal,
   PriorityBadge,
 } from '../components/ui/Common';
-import TaskModal from '../components/tasks/TaskModal';
 import QuickTaskBar from '../components/tasks/QuickTaskBar';
+
+const TaskModal = lazy(() => import('../components/tasks/TaskModal'));
 
 export default function GroupBoardPage() {
   const { id } = useParams();
@@ -682,20 +683,24 @@ export default function GroupBoardPage() {
         </div>
       )}
 
-      <TaskModal
-        open={taskModalOpen}
-        onClose={() => {
-          setTaskModalOpen(false);
-          setDraftTask(null);
-        }}
-        task={editingTask}
-        initialDraft={draftTask}
-        scope="group"
-        groupId={id}
-        groupMembers={members}
-        categories={categories}
-        onSaved={loadGroup}
-      />
+      {taskModalOpen && (
+        <Suspense fallback={null}>
+          <TaskModal
+            open={taskModalOpen}
+            onClose={() => {
+              setTaskModalOpen(false);
+              setDraftTask(null);
+            }}
+            task={editingTask}
+            initialDraft={draftTask}
+            scope="group"
+            groupId={id}
+            groupMembers={members}
+            categories={categories}
+            onSaved={loadGroup}
+          />
+        </Suspense>
+      )}
 
       {/* Invite Modal */}
       <Modal open={inviteOpen} onClose={() => setInviteOpen(false)} title="Invite Member to Workspace">

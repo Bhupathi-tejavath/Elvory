@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import {
@@ -16,28 +16,22 @@ import {
   Circle,
   CalendarClock,
 } from 'lucide-react';
-import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  CartesianGrid,
-} from 'recharts';
 import api from '../services/api';
 import {
   DashboardSkeleton,
   EmptyState,
   ErrorState,
   PriorityBadge,
+  Skeleton,
 } from '../components/ui/Common';
-import ContributionHeatmap from '../components/heatmap/ContributionHeatmap';
-import DayActivityPanel from '../components/heatmap/DayActivityPanel';
 import QuickTaskBar from '../components/tasks/QuickTaskBar';
-import TaskModal from '../components/tasks/TaskModal';
 import { useToast } from '../context/ToastContext';
 import { useTheme } from '../context/ThemeContext';
+
+const WeeklyAnalyticsChart = lazy(() => import('../components/charts/WeeklyAnalyticsChart'));
+const ContributionHeatmap = lazy(() => import('../components/heatmap/ContributionHeatmap'));
+const DayActivityPanel = lazy(() => import('../components/heatmap/DayActivityPanel'));
+const TaskModal = lazy(() => import('../components/tasks/TaskModal'));
 
 const MOTIVATIONAL_QUOTES = [
   'Small consistent wins compound into extraordinary momentum.',
@@ -50,28 +44,6 @@ function getGreeting() {
   if (hr < 12) return 'Good morning';
   if (hr < 17) return 'Good afternoon';
   return 'Good evening';
-}
-
-function ChartTooltip({ active, payload, label }) {
-  if (!active || !payload?.length) return null;
-  return (
-    <div className="bg-card border border-line rounded-xl px-3 py-2 shadow-lift text-xs">
-      <p className="font-semibold text-ink mb-1">{label}</p>
-      {payload.map((entry) => (
-        <p key={entry.dataKey} className="flex items-center justify-between gap-4 text-muted">
-          <span className="flex items-center gap-1.5">
-            <span
-              className="w-2 h-2 rounded-full"
-              style={{ backgroundColor: entry.color }}
-              aria-hidden="true"
-            />
-            {entry.name}
-          </span>
-          <strong className="text-ink tabular-nums">{entry.value}</strong>
-        </p>
-      ))}
-    </div>
-  );
 }
 
 export default function DashboardPage() {
@@ -277,12 +249,14 @@ export default function DashboardPage() {
             </Link>
           </div>
           {heatmap && (
-            <ContributionHeatmap
-              days={heatmap.days}
-              selectedDate={selectedDay}
-              onSelectDate={handleSelectDate}
-              compact
-            />
+            <Suspense fallback={<Skeleton className="h-36 w-full" />}>
+              <ContributionHeatmap
+                days={heatmap.days}
+                selectedDate={selectedDay}
+                onSelectDate={handleSelectDate}
+                compact
+              />
+            </Suspense>
           )}
         </div>
 
@@ -292,29 +266,30 @@ export default function DashboardPage() {
             <p className="text-xs text-muted mt-0.5">Last 7 days completed vs pending</p>
           </div>
           <div className="h-56 w-full flex-1">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data?.weeklyChart || []} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
-                <XAxis dataKey="day" tick={{ fontSize: 11, fill: axisColor }} axisLine={false} tickLine={false} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: axisColor }} axisLine={false} tickLine={false} />
-                <Tooltip content={<ChartTooltip />} cursor={{ fill: 'rgba(156,158,166,0.08)' }} />
-                <Bar dataKey="completed" name="Completed" fill={completedColor} radius={[5, 5, 0, 0]} />
-                <Bar dataKey="pending" name="Pending" fill={pendingColor} radius={[5, 5, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+            <Suspense fallback={<Skeleton className="h-56 w-full" />}>
+              <WeeklyAnalyticsChart
+                data={data?.weeklyChart || []}
+                gridColor={gridColor}
+                axisColor={axisColor}
+                completedColor={completedColor}
+                pendingColor={pendingColor}
+              />
+            </Suspense>
           </div>
         </div>
       </div>
 
       {selectedDay && (
-        <DayActivityPanel
-          detail={dayDetail}
-          loading={dayLoading}
-          onClose={() => {
-            setSelectedDay(null);
-            setDayDetail(null);
-          }}
-        />
+        <Suspense fallback={<Skeleton className="h-32 w-full" />}>
+          <DayActivityPanel
+            detail={dayDetail}
+            loading={dayLoading}
+            onClose={() => {
+              setSelectedDay(null);
+              setDayDetail(null);
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Today's Tasks & Upcoming Deadlines */}
@@ -507,17 +482,21 @@ export default function DashboardPage() {
           )}
         </div>
       </div>
-      <TaskModal
-        open={modalOpen}
-        onClose={() => {
-          setModalOpen(false);
-          setDraftTask(null);
-        }}
-        initialDraft={draftTask}
-        categories={categories}
-        onCategoryCreated={loadDashboard}
-        onSaved={loadDashboard}
-      />
+      {modalOpen && (
+        <Suspense fallback={null}>
+          <TaskModal
+            open={modalOpen}
+            onClose={() => {
+              setModalOpen(false);
+              setDraftTask(null);
+            }}
+            initialDraft={draftTask}
+            categories={categories}
+            onCategoryCreated={loadDashboard}
+            onSaved={loadDashboard}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

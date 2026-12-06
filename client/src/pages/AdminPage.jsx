@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import {
   Users,
   CheckSquare,
@@ -15,26 +15,12 @@ import {
   Loader2,
   Mail,
 } from 'lucide-react';
-import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import api from '../services/api';
-import { ErrorState, LoadingSpinner } from '../components/ui/Common';
+import { ErrorState, LoadingSpinner, Skeleton } from '../components/ui/Common';
 import { useToast } from '../context/ToastContext';
 import { useTheme } from '../context/ThemeContext';
 
-function AdminChartTooltip({ active, payload, label }) {
-  if (!active || !payload?.length) return null;
-  return (
-    <div className="bg-card border border-line rounded-xl px-3 py-2 shadow-lift text-xs">
-      <p className="font-semibold text-ink mb-1">{label}</p>
-      {payload.map((entry) => (
-        <p key={entry.dataKey} className="flex items-center justify-between gap-4 text-muted">
-          <span className="capitalize">{entry.dataKey}</span>
-          <strong className="text-ink tabular-nums">{entry.value}</strong>
-        </p>
-      ))}
-    </div>
-  );
-}
+const AdminTrendChart = lazy(() => import('../components/charts/AdminTrendChart'));
 
 export default function AdminPage() {
   const toast = useToast();
@@ -270,30 +256,15 @@ export default function AdminPage() {
               7-Day Platform Task Trend
             </h2>
             <div className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={overview?.recentTrend || []} margin={{ top: 5, right: 8, left: -18, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
-                  <XAxis dataKey="_id" tick={{ fontSize: 11, fill: axisColor }} axisLine={false} tickLine={false} />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: axisColor }} axisLine={false} tickLine={false} />
-                  <Tooltip content={<AdminChartTooltip />} />
-                  <Area
-                    type="monotone"
-                    dataKey="created"
-                    stroke={createdColor}
-                    strokeWidth={2}
-                    fill={createdColor}
-                    fillOpacity={0.2}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="completed"
-                    stroke={completedColor}
-                    strokeWidth={2}
-                    fill={completedColor}
-                    fillOpacity={0.22}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
+              <Suspense fallback={<Skeleton className="h-64 w-full" />}>
+                <AdminTrendChart
+                  data={overview?.recentTrend || []}
+                  gridColor={gridColor}
+                  axisColor={axisColor}
+                  createdColor={createdColor}
+                  completedColor={completedColor}
+                />
+              </Suspense>
             </div>
           </div>
         </div>

@@ -1,6 +1,3 @@
-import { initializeApp, getApps } from 'firebase/app';
-import { getMessaging, getToken, deleteToken, onMessage, isSupported } from 'firebase/messaging';
-
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY || '',
   authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || '',
@@ -11,6 +8,26 @@ const firebaseConfig = {
 };
 
 const FCM_VAPID_KEY = import.meta.env.VITE_FIREBASE_VAPID_KEY || '';
+
+let firebaseSdksPromise = null;
+
+async function loadFirebaseSdks() {
+  if (!firebaseSdksPromise) {
+    firebaseSdksPromise = Promise.all([
+      import('firebase/app'),
+      import('firebase/messaging'),
+    ]).then(([appMod, messagingMod]) => ({
+      initializeApp: appMod.initializeApp,
+      getApps: appMod.getApps,
+      getMessaging: messagingMod.getMessaging,
+      getToken: messagingMod.getToken,
+      deleteToken: messagingMod.deleteToken,
+      onMessage: messagingMod.onMessage,
+      isSupported: messagingMod.isSupported,
+    }));
+  }
+  return firebaseSdksPromise;
+}
 
 export function isFirebaseClientConfigured() {
   return Boolean(
@@ -45,7 +62,7 @@ export function detectDeviceMetadata() {
   };
 }
 
-function getFirebaseClientApp() {
+function getFirebaseClientApp(initializeApp, getApps) {
   if (!isFirebaseClientConfigured()) return null;
   return getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
 }
@@ -61,6 +78,7 @@ export async function requestFcmDeviceToken() {
     );
   }
 
+  const { initializeApp, getApps, getMessaging, getToken, isSupported } = await loadFirebaseSdks();
   const supported = await isSupported();
   if (!supported || !('Notification' in window) || !('serviceWorker' in navigator)) {
     throw new Error('Firebase Cloud Messaging is not supported in this browser.');
@@ -74,7 +92,7 @@ export async function requestFcmDeviceToken() {
   const qs = new URLSearchParams(firebaseConfig).toString();
   const registration = await navigator.serviceWorker.register(`/firebase-messaging-sw.js?${qs}`);
 
-  const app = getFirebaseClientApp();
+  const app = getFirebaseClientApp(initializeApp, getApps);
   const messaging = getMessaging(app);
   const token = await getToken(messaging, {
     vapidKey: FCM_VAPID_KEY,
@@ -90,10 +108,11 @@ export async function requestFcmDeviceToken() {
 
 export async function subscribeForegroundFcm(handler) {
   if (!isFirebaseClientConfigured()) return () => {};
+  const { initializeApp, getApps, getMessaging, onMessage, isSupported } = await loadFirebaseSdks();
   const supported = await isSupported().catch(() => false);
   if (!supported) return () => {};
 
-  const app = getFirebaseClientApp();
+  const app = getFirebaseClientApp(initializeApp, getApps);
   const messaging = getMessaging(app);
   return onMessage(messaging, (payload) => {
     handler?.(payload);
@@ -103,12 +122,13 @@ export async function subscribeForegroundFcm(handler) {
 export async function getCurrentFcmTokenIfGranted() {
   if (!isFirebaseClientConfigured()) return null;
   if (getNotificationPermissionState() !== 'granted') return null;
+  const { initializeApp, getApps, getMessaging, getToken, isSupported } = await loadFirebaseSdks();
   const supported = await isSupported().catch(() => false);
   if (!supported || !('serviceWorker' in navigator)) return null;
 
   const qs = new URLSearchParams(firebaseConfig).toString();
   const registration = await navigator.serviceWorker.register(`/firebase-messaging-sw.js?${qs}`);
-  const app = getFirebaseClientApp();
+  const app = getFirebaseClientApp(initializeApp, getApps);
   const messaging = getMessaging(app);
   return getToken(messaging, {
     vapidKey: FCM_VAPID_KEY,
@@ -118,9 +138,10 @@ export async function getCurrentFcmTokenIfGranted() {
 
 export async function revokeCurrentFcmToken() {
   if (!isFirebaseClientConfigured()) return false;
+  const { initializeApp, getApps, getMessaging, deleteToken, isSupported } = await loadFirebaseSdks();
   const supported = await isSupported().catch(() => false);
   if (!supported) return false;
-  const app = getFirebaseClientApp();
+  const app = getFirebaseClientApp(initializeApp, getApps);
   const messaging = getMessaging(app);
   return deleteToken(messaging).catch(() => false);
 }

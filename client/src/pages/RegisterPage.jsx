@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import { Loader2 } from 'lucide-react';
+import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { registerUser, clearAuthError } from '../features/auth/authSlice';
 import { useToast } from '../context/ToastContext';
 import AuthShell from '../components/auth/AuthShell';
@@ -15,6 +15,7 @@ export default function RegisterPage() {
     password: '',
     timezone: browserTz,
   });
+  const [showPass, setShowPass] = useState(false);
 
   const dispatch = useDispatch();
   const navigate = useNavigate();
@@ -103,16 +104,26 @@ export default function RegisterPage() {
           <label htmlFor="reg-password" className="tf-label">
             Password
           </label>
-          <input
-            id="reg-password"
-            type="password"
-            required
-            minLength={8}
-            value={form.password}
-            onChange={(e) => setForm({ ...form, password: e.target.value })}
-            placeholder="Min 8 chars, 1 uppercase, 1 number"
-            className="tf-input"
-          />
+          <div className="relative">
+            <input
+              id="reg-password"
+              type={showPass ? 'text' : 'password'}
+              required
+              minLength={8}
+              value={form.password}
+              onChange={(e) => setForm({ ...form, password: e.target.value })}
+              placeholder="Min 8 chars, 1 uppercase, 1 number"
+              className="tf-input pr-10"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPass((prev) => !prev)}
+              aria-label={showPass ? 'Hide password' : 'Show password'}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-ink transition-colors"
+            >
+              {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
+          </div>
         </div>
 
         <button type="submit" disabled={loading} className="w-full tf-btn-primary py-2.5">

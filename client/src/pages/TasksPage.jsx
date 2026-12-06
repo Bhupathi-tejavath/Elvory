@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   Plus,
   Search,
@@ -21,10 +21,11 @@ import {
   PriorityBadge,
   StatusBadge,
 } from '../components/ui/Common';
-import TaskModal from '../components/tasks/TaskModal';
-import TaskDetailModal from '../components/tasks/TaskDetailModal';
 import QuickTaskBar from '../components/tasks/QuickTaskBar';
 import { useToast } from '../context/ToastContext';
+
+const TaskModal = lazy(() => import('../components/tasks/TaskModal'));
+const TaskDetailModal = lazy(() => import('../components/tasks/TaskDetailModal'));
 
 const VIEWS = [
   { key: 'all', label: 'All' },
@@ -544,32 +545,40 @@ export default function TasksPage() {
         </div>
       )}
 
-      <TaskModal
-        open={modalOpen}
-        onClose={() => {
-          setModalOpen(false);
-          setDraftTask(null);
-        }}
-        task={editingTask}
-        initialDraft={draftTask}
-        categories={categories}
-        onCategoryCreated={loadTasksAndCats}
-        onSaved={loadTasksAndCats}
-      />
+      {modalOpen && (
+        <Suspense fallback={null}>
+          <TaskModal
+            open={modalOpen}
+            onClose={() => {
+              setModalOpen(false);
+              setDraftTask(null);
+            }}
+            task={editingTask}
+            initialDraft={draftTask}
+            categories={categories}
+            onCategoryCreated={loadTasksAndCats}
+            onSaved={loadTasksAndCats}
+          />
+        </Suspense>
+      )}
 
-      <TaskDetailModal
-        task={inspectTask}
-        open={Boolean(inspectTask)}
-        onClose={() => setInspectTask(null)}
-        onEdit={(t) => {
-          setInspectTask(null);
-          setEditingTask(t);
-          setModalOpen(true);
-        }}
-        onDelete={handleDelete}
-        onToggleComplete={handleToggle}
-        onToggleSubtask={handleToggleSubtask}
-      />
+      {Boolean(inspectTask) && (
+        <Suspense fallback={null}>
+          <TaskDetailModal
+            task={inspectTask}
+            open={Boolean(inspectTask)}
+            onClose={() => setInspectTask(null)}
+            onEdit={(t) => {
+              setInspectTask(null);
+              setEditingTask(t);
+              setModalOpen(true);
+            }}
+            onDelete={handleDelete}
+            onToggleComplete={handleToggle}
+            onToggleSubtask={handleToggleSubtask}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

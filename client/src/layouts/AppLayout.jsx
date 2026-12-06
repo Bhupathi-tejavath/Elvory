@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import {
@@ -30,7 +30,7 @@ import {
   markNotificationRead,
 } from '../features/notifications/notificationsSlice';
 import { useTheme } from '../context/ThemeContext';
-import { Avatar, BrandMark } from '../components/ui/Common';
+import { Avatar, BrandMark, LoadingSpinner } from '../components/ui/Common';
 
 const DESKTOP_NAV_ITEMS = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -560,7 +560,9 @@ export default function AppLayout() {
         )}
 
         <main className="flex-1 px-3 pt-3.5 pb-24 sm:px-6 sm:pt-6 sm:pb-24 lg:p-8 lg:pb-10 max-w-[1600px] w-full mx-auto min-w-0">
-          <Outlet />
+          <Suspense fallback={<LoadingSpinner label="Loading section..." />}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
 

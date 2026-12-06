@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Plus, CheckCircle2, Circle, CalendarDays } from 'lucide-react';
 import api from '../services/api';
 import { EmptyState, ErrorState, LoadingSpinner, PriorityBadge } from '../components/ui/Common';
-import TaskModal from '../components/tasks/TaskModal';
 import { useToast } from '../context/ToastContext';
+
+const TaskModal = lazy(() => import('../components/tasks/TaskModal'));
 
 export default function CalendarPage() {
   const toast = useToast();
@@ -238,14 +239,18 @@ export default function CalendarPage() {
         </div>
       </div>
 
-      <TaskModal
-        open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        initialDraft={{ dueDate: selectedDay ? `${selectedDay}T18:00` : '' }}
-        categories={categories}
-        onCategoryCreated={loadData}
-        onSaved={loadData}
-      />
+      {modalOpen && (
+        <Suspense fallback={null}>
+          <TaskModal
+            open={modalOpen}
+            onClose={() => setModalOpen(false)}
+            initialDraft={{ dueDate: selectedDay ? `${selectedDay}T18:00` : '' }}
+            categories={categories}
+            onCategoryCreated={loadData}
+            onSaved={loadData}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
