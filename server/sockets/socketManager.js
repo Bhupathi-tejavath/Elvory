@@ -1,5 +1,6 @@
 const { Server } = require('socket.io');
 const env = require('../config/env');
+const { corsOptions } = require('../config/cors');
 const { verifyAccessToken } = require('../utils/tokens');
 const { createRedisConnection } = require('../config/redis');
 const GroupMember = require('../models/GroupMember');
@@ -12,10 +13,7 @@ const SOCKET_CHANNEL = 'taskflow:socket-events';
 
 function initSocket(httpServer) {
   io = new Server(httpServer, {
-    cors: {
-      origin: env.clientUrl,
-      credentials: true,
-    },
+    cors: corsOptions,
   });
 
   // Subscribe to Redis pub/sub so separate worker processes can emit live Socket.IO events

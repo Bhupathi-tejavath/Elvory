@@ -53,10 +53,12 @@ function parseDurationMs(durationStr, fallbackMs = 7 * 24 * 60 * 60 * 1000) {
 }
 
 function getRefreshCookieOptions() {
+  const isCrossSiteHttps =
+    env.isProd || /^https:\/\//i.test(env.serverUrl) || /^https:\/\//i.test(env.clientUrl);
   return {
     httpOnly: true,
-    secure: env.isProd,
-    sameSite: env.isProd ? 'strict' : 'lax',
+    secure: isCrossSiteHttps,
+    sameSite: isCrossSiteHttps ? 'none' : 'lax',
     path: '/api/auth',
     maxAge: parseDurationMs(env.jwt.refreshExpiresIn),
   };

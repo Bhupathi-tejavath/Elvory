@@ -14,6 +14,9 @@ const { getIntensityLevel } = require('../services/analyticsService');
 const { connectDB, maskMongoUri } = require('../config/db');
 const { escapeHtml } = require('../services/emailService');
 const { sanitizeFcmData, buildMulticastMessage } = require('../services/providers/firebaseProvider');
+const { isOriginAllowed, normalizeOrigin } = require('../config/cors');
+const request = require('supertest');
+const app = require('../app');
 
 test('leap year and year calendar keys', () => {
   assert.equal(isLeapYear(2024), true);
@@ -100,4 +103,45 @@ test('email HTML escaping and FCM payload builder sanitize internal fields', () 
   assert.equal(msg.webpush.headers.Urgency, 'high');
   assert.equal(msg.data.throwOnFailure, undefined);
   assert.equal(msg.data.link, '/tasks');
+});
+
+test('CORS helper normalizes trailing slashes, multi-origin lists, and Vercel preview URLs', async () => {
+  const prevClientUrl = process.env.CLIENT_URL;
+  const prevCorsOrigins = process.env.CORS_ORIGINS;
+  try {
+    process.env.CLIENT_URL = 'https://elvory.vercel.app/';
+    process.env.CORS_ORIGINS = 'https://custom.elvory.app/, http://localhost:5173';
+
+    assert.equal(normalizeOrigin('https://elvory.vercel.app/'), 'https://elvory.vercel.app');
+    assert.equal(isOriginAllowed('https://elvory.vercel.app'), true);
+    assert.equal(isOriginAllowed('https://elvory-git-main-user.vercel.app'), true);
+    assert.equal(isOriginAllowed('https://custom.elvory.app'), true);
+    assert.equal(isOriginAllowed('http://localhost:5173'), true);
+    assert.equal(isOriginAllowed('https://evil.example.com'), false);
+
+    const preflightReg = await request(app)
+      .options('/api/auth/register')
+      .set('Origin', 'https://elvory.vercel.app')
+      .set('Access-Control-Request-Method', 'POST')
+      .set('Access-Control-Request-Headers', 'Content-Type');
+    assert.equal(preflightReg.status, 204);
+    assert.equal(preflightReg.headers['access-control-allow-origin'], 'https://elvory.vercel.app');
+    assert.equal(preflightReg.headers['access-control-allow-credentials'], 'true');
+
+    const preflightLogin = await request(app)
+      .options('/api/auth/login')
+      .set('Origin', 'https://elvory-preview123.vercel.app')
+      .set('Access-Control-Request-Method', 'POST')
+      .set('Access-Control-Request-Headers', 'Content-Type');
+    assert.equal(preflightLogin.status, 204);
+    assert.equal(
+      preflightLogin.headers['access-control-allow-origin'],
+      'https://elvory-preview123.vercel.app'
+    );
+  } finally {
+    if (prevClientUrl === undefined) delete process.env.CLIENT_URL;
+    else process.env.CLIENT_URL = prevClientUrl;
+    if (prevCorsOrigins === undefined) delete process.env.CORS_ORIGINS;
+    else process.env.CORS_ORIGINS = prevCorsOrigins;
+  }
 });

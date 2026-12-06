@@ -4,6 +4,7 @@ const cors = require('cors');
 const cookieParser = require('cookie-parser');
 const rateLimit = require('express-rate-limit');
 const env = require('./config/env');
+const { corsOptions } = require('./config/cors');
 const { mongoSanitizeMiddleware } = require('./utils/sanitize');
 const { notFoundHandler, errorHandler } = require('./middleware/errorMiddleware');
 
@@ -27,13 +28,9 @@ app.use(
   })
 );
 
-// CORS
-app.use(
-  cors({
-    origin: env.clientUrl,
-    credentials: true,
-  })
-);
+// CORS (explicitly handle preflight before rate limiters and routes)
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 
 // Global API rate limit
 const apiLimiter = rateLimit({

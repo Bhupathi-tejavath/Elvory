@@ -242,7 +242,8 @@ const logout = asyncHandler(async (req, res) => {
     );
   }
 
-  res.clearCookie('refreshToken', { path: '/api/auth' });
+  const { maxAge: _maxAge, ...clearCookieOptions } = getRefreshCookieOptions();
+  res.clearCookie('refreshToken', clearCookieOptions);
   res.json({ success: true, message: 'Logged out successfully' });
 });
 
