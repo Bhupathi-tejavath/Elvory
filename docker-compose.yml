@@ -1,0 +1,64 @@
+# TaskFlow Redis + Separate Worker Production / Staging Compose
+# NOTE: Intentionally does NOT create a MongoDB container.
+# Point MONGO_URI in .env to your existing Docker MongoDB (host.docker.internal:27017)
+# or MongoDB Atlas in production.
+
+services:
+  redis:
+    image: redis:7.2.4-alpine
+    container_name: taskflow-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - taskflow_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: taskflow-api
+    restart: unless-stopped
+    env_file:
+      - ./server/.env
+    environment:
+      NODE_ENV: production
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      RUN_EMBEDDED_WORKER: "false"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "5000:5000"
+    depends_on:
+      redis:
+        condition: service_healthy
+    command: ["npm", "start"]
+
+  worker:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: taskflow-notification-worker
+    restart: unless-stopped
+    env_file:
+      - ./server/.env
+    environment:
+      NODE_ENV: production
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      redis:
+        condition: service_healthy
+    command: ["npm", "run", "worker"]
+
+volumes:
+  taskflow_redis_data:

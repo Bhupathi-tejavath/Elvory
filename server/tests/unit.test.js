@@ -1,0 +1,103 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  isLeapYear,
+  getDaysInYear,
+  getYearDateKeys,
+  addDaysToDateKey,
+  formatDateKey,
+  formatDateTimeInTz,
+  isWithinReminderWindow,
+} = require('../utils/dateUtils');
+const { sanitizeObject } = require('../utils/sanitize');
+const { getIntensityLevel } = require('../services/analyticsService');
+const { connectDB, maskMongoUri } = require('../config/db');
+const { escapeHtml } = require('../services/emailService');
+const { sanitizeFcmData, buildMulticastMessage } = require('../services/providers/firebaseProvider');
+
+test('leap year and year calendar keys', () => {
+  assert.equal(isLeapYear(2024), true);
+  assert.equal(isLeapYear(2026), false);
+  assert.equal(getDaysInYear(2024), 366);
+  assert.equal(getDaysInYear(2026), 365);
+  assert.equal(getYearDateKeys(2024).length, 366);
+  assert.equal(getYearDateKeys(2026).length, 365);
+});
+
+test('calendar date arithmetic and timezone formatting', () => {
+  assert.equal(addDaysToDateKey('2026-02-28', 1), '2026-03-01');
+  assert.equal(addDaysToDateKey('2024-02-28', 1), '2024-02-29');
+  const utcMidnight = new Date('2026-06-15T23:30:00.000Z');
+  assert.equal(formatDateKey(utcMidnight, 'UTC'), '2026-06-15');
+  assert.equal(formatDateKey(utcMidnight, 'Asia/Kolkata'), '2026-06-16');
+});
+
+test('heatmap intensity mapping matches specification', () => {
+  assert.equal(getIntensityLevel(0, 0), 0);
+  assert.equal(getIntensityLevel(20, 1), 1);
+  assert.equal(getIntensityLevel(45, 2), 2);
+  assert.equal(getIntensityLevel(60, 3), 3);
+  assert.equal(getIntensityLevel(90, 4), 4);
+  assert.equal(getIntensityLevel(100, 2), 5);
+});
+
+test('mongo operator sanitizer strips $ and dotted keys deeply', () => {
+  const dirty = {
+    title: 'Safe',
+    $where: 'malicious()',
+    nested: { $gt: '', 'user.role': 'admin', ok: 1 },
+  };
+  const clean = sanitizeObject(dirty);
+  assert.deepEqual(clean, { title: 'Safe', nested: { ok: 1 } });
+});
+
+test('database config masks credentials and validates MONGO_URI', async () => {
+  assert.equal(
+    maskMongoUri('mongodb+srv://alice:SuperSecret123@cluster0.mongodb.net/taskflow'),
+    'mongodb+srv://alice:***@cluster0.mongodb.net/taskflow'
+  );
+  assert.equal(
+    maskMongoUri('mongodb://root:pass123@127.0.0.1:27017/taskflow?authSource=admin'),
+    'mongodb://root:***@127.0.0.1:27017/taskflow?authSource=admin'
+  );
+
+  await assert.rejects(() => connectDB(''), /MONGO_URI environment variable is missing/);
+  await assert.rejects(() => connectDB('postgres://localhost:5432/db'), /Invalid MONGO_URI format/);
+});
+
+test('timezone reminder window and datetime formatting helpers', () => {
+  const dt = new Date('2026-06-15T18:30:00.000Z');
+  assert.equal(formatDateTimeInTz(dt, 'Asia/Kolkata'), '2026-06-16 00:00 (Asia/Kolkata)');
+  assert.equal(isWithinReminderWindow('09:00', '09:00', 15), true);
+  assert.equal(isWithinReminderWindow('09:14', '09:00', 15), true);
+  assert.equal(isWithinReminderWindow('09:15', '09:00', 15), false);
+  assert.equal(isWithinReminderWindow('08:59', '09:00', 15), false);
+});
+
+test('email HTML escaping and FCM payload builder sanitize internal fields', () => {
+  assert.equal(escapeHtml('<script>alert("x")</script>'), '&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;');
+
+  const clean = sanitizeFcmData({
+    type: 'task_overdue',
+    throwOnFailure: true,
+    useTemplate: false,
+    inAppEmitted: true,
+    from: 'forbidden',
+    'google.internal': 'x',
+    count: 3,
+  });
+  assert.deepEqual(clean, { type: 'task_overdue', count: '3' });
+
+  const msg = buildMulticastMessage({
+    tokenStrings: ['tok_android_12345678901234567890'],
+    title: 'Deadline',
+    body: 'Due soon',
+    link: '/tasks',
+    data: { type: 'task_deadline_approaching', throwOnFailure: true },
+  });
+  assert.equal(msg.android.priority, 'high');
+  assert.equal(msg.android.notification.channelId, 'taskflow_default');
+  assert.equal(msg.webpush.headers.Urgency, 'high');
+  assert.equal(msg.data.throwOnFailure, undefined);
+  assert.equal(msg.data.link, '/tasks');
+});
